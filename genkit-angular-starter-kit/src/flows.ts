@@ -5,19 +5,20 @@
  * Use of this source code is governed by an MIT-style license that can be
  * found in the LICENSE file at https://angular.dev/license
  */
-import { Chat, genkit, Session } from 'genkit/beta';
-import { googleAI, gemini20Flash } from '@genkit-ai/googleai';
+import { genkit, MessageData } from 'genkit';
+import { googleAI } from '@genkit-ai/google-genai';
 import { parse } from 'partial-json';
 import { z } from 'zod';
 
-const model = gemini20Flash;
+const model = googleAI.model('gemini-flash-latest');
 
 const ai = genkit({
   plugins: [googleAI()],
   model
 });
   
-let session: Session;
+// Conversation history per chat session, kept in memory for this example.
+const histories = new Map<string, MessageData[]>();
 
 const getDateTime = ai.defineTool(
   {
@@ -65,12 +66,9 @@ export const chatFlow = ai.defineFlow(
       userInput = 'Hi';
     }
 
-    let chat: Chat;
     if (clearSession) {
-        session = ai.createSession({ sessionId });
-        await session.updateMessages(sessionId, []);
+      histories.delete(sessionId);
     }
-    chat = session.chat({ sessionId, model, tools: [getDateTime] });
     const prompt = `
     You're a general purpose assistant that can respond to a variety of user queries.
 
@@ -96,8 +94,13 @@ export const chatFlow = ai.defineFlow(
 
     Respond as JSON only. Wrap all field values in double quotes. Do not use single quotes.`
 
-    const { text } = await chat.send({ prompt });
-    return parse(maybeStripMarkdown(text));
+    const response = await ai.generate({
+      messages: histories.get(sessionId) ?? [],
+      prompt,
+      tools: [getDateTime],
+    });
+    histories.set(sessionId, response.messages);
+    return parse(maybeStripMarkdown(response.text));
   }
 );
 
